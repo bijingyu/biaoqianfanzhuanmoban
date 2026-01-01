@@ -1,4 +1,5 @@
 import numpy as np
+import torch
 from concurrent.futures import ThreadPoolExecutor
 
 from src.dataset.MNIST.GetData import GetGlobalDataset
@@ -22,6 +23,7 @@ from src.loss.hybrid import compute_consistency
 
 from src.utils.print_log import log_result
 from src.utils.file_save_load import file_save
+from src.utils.label_reversal import reverse_labels  # 导入标签反转函数
 from src.config import *
 
 """
@@ -75,14 +77,30 @@ class Client:
         self.hybrid_result = None
 
     # 本地训练， 使用私有数据训练， 生成知识
-    def local_train(self, test_dataloader):
-        print(f"客户端开始本地训练")
+    def local_train(self, test_dataloader, enable_label_reversal=True, reversal_type="random", reversal_ratio=0.5):
+        print(f"客户端开始本地训练{'(启用标签反转)' if enable_label_reversal else ''}")
         criterion = torch.nn.CrossEntropyLoss(reduction='mean')
+
+        def reversed_dataloader(dataloader, num_classes=10):
+            for batch in dataloader:
+                data, targets = batch[:2]
+                if enable_label_reversal:
+                    # 对标签进行反转
+                    targets = reverse_labels(
+                        targets, 
+                        reverse_type=reversal_type, 
+                        reverse_ratio=reversal_ratio,
+                        num_classes=num_classes
+                    )
+                yield [data, targets] + batch[2:]  # 保留原batch的其他字段
+        
+        # 私有数据集训练（使用反转后的dataloader）
+        reversed_loader = reversed_dataloader(self.teacher_dataloader)
 
         # 私有数据集训练
         params, _, _ = TrainModel(model=self.Teacher_model,
                                   optimizer=self.teacher_optimizer,
-                                  data_loader=self.teacher_dataloader,
+                                  data_loader=reversed_loader,
                                   criterion=criterion,
                                   early_stop_patience=5,
                                   mode="common")

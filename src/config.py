@@ -36,3 +36,10 @@ NOISE_CONFIG = {
     3: {'type': 'uniform', 'scale': 0.4}  # 集群4：均匀噪声
 }
 
+# 标签反转配置
+LABEL_REVERSAL = {
+    "enable": True,          # 全局开关
+    "type": "random",        # 反转类型：random/flip_all/fixed
+    "ratio": 0.5,            # 随机反转比例
+    "num_classes": 10        # 类别数
+}

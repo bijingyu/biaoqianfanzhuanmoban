@@ -8,6 +8,8 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, Dataset
+from src.utils.label_reversal import reverse_labels
+from src.config import LABEL_REVERSAL
 
 client_model = {}
 
@@ -84,16 +86,32 @@ async def init_client(ws, client_id):
 
 
 # 客户端本地训练
-def local_train(model, train_loader, optimizer, num_epochs=1):
+def local_train(model, train_loader, optimizer, num_epochs, enable_label_reversal):
+    # 移除无用的self/test_dataloader参数，补充需要的入参
+    # 定义必要的全局/局部变量
+    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    enable_label_reversal = LABEL_REVERSAL["enable"]
+    reversal_type = LABEL_REVERSAL["type"]
+    reversal_ratio = LABEL_REVERSAL["ratio"]
     model.train()
+    # 修正损失函数：回归任务用MSELoss，分类才用CrossEntropyLoss
+    criterion = torch.nn.MSELoss()  
     for epoch in range(num_epochs):
-        for data, target in train_loader:
+        for batch in train_loader:
+            data, targets = batch[:2]
+            data = data.to(DEVICE)
+            targets = targets.to(DEVICE)
+            
+            # 标签反转逻辑：使用配置参数，而非硬编码
+            if enable_label_reversal:
+                targets = reverse_labels(targets, reverse_type=reversal_type, reverse_ratio=reversal_ratio)
+            
+            # 正常训练流程
             optimizer.zero_grad()
             output = model(data)
-            loss = nn.MSELoss()(output, target)
+            loss = criterion(output, targets)
             loss.backward()
             optimizer.step()
-            print(f"Local Epoch {epoch + 1}, Loss: {loss.item()}")
     return model
 
 
@@ -157,7 +175,7 @@ async def client_main():
                 # 本地训练
                 local_train_model = local_train(local_model['model'], local_model['train_loader'],
                                                 local_model['optimizer'],
-                                                num_epochs=1)
+                                                num_epochs=1,enable_label_reversal=True)
                 # 计算梯度
                 gradients = compute_gradients(local_model['model'], local_model['train_loader'])
                 # 发送更新
